@@ -8,6 +8,7 @@ const CONNECTION_STATES = {
 };
 
 let listenersRegistered = false;
+let connectionPromise = null;
 
 const getDbStatus = () => {
   const code = mongoose.connection.readyState;
@@ -25,6 +26,14 @@ const connectDB = async () => {
     return null;
   }
 
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+
   if (!listenersRegistered) {
     mongoose.connection.on("error", (err) => {
       console.error(`MongoDB connection error: ${err.message}`);
@@ -32,26 +41,33 @@ const connectDB = async () => {
 
     mongoose.connection.on("disconnected", () => {
       console.warn("MongoDB disconnected.");
+      connectionPromise = null;
     });
 
     listenersRegistered = true;
   }
 
-  try {
-    const conn = await mongoose.connect(mongoUri, {
+  connectionPromise = mongoose
+    .connect(mongoUri, {
       serverSelectionTimeoutMS: 5000,
+    })
+    .then((conn) => {
+      console.log(
+        `MongoDB connected: ${conn.connection.host}/${conn.connection.name}`
+      );
+      return conn;
+    })
+    .catch((err) => {
+      connectionPromise = null;
+      console.error(`Failed to connect to MongoDB: ${err.message}`);
+      throw err;
     });
-    console.log(
-      `MongoDB connected: ${conn.connection.host}/${conn.connection.name}`
-    );
-    return conn;
-  } catch (err) {
-    console.error(`Failed to connect to MongoDB: ${err.message}`);
-    throw err;
-  }
+
+  return connectionPromise;
 };
 
 const disconnectDB = async () => {
+  connectionPromise = null;
   if (mongoose.connection.readyState !== 0) {
     await mongoose.connection.close();
   }

@@ -21,7 +21,7 @@ const {
 } = require("./simulator/readinessSimulator");
 
 const app = express();
-const httpServer = http.createServer(app);
+let httpServer = null;
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
@@ -57,11 +57,21 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/health", healthRoutes);
-app.use("/api/hospitals", hospitalRoutes);
-app.use("/api/routing", routingRoutes);
-app.use("/api/matching", matchingRoutes);
-app.use("/api/emergencies", emergencyRoutes);
-app.use("/api/demo", demoRoutes);
+
+const ensureDatabaseConnection = async (req, res, next) => {
+  try {
+    await connectDB();
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+};
+
+app.use("/api/hospitals", ensureDatabaseConnection, hospitalRoutes);
+app.use("/api/routing", ensureDatabaseConnection, routingRoutes);
+app.use("/api/matching", ensureDatabaseConnection, matchingRoutes);
+app.use("/api/emergencies", ensureDatabaseConnection, emergencyRoutes);
+app.use("/api/demo", ensureDatabaseConnection, demoRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
@@ -75,7 +85,7 @@ const shutdown = async (signal, exitCode = 0) => {
   try {
     stopReadinessSimulator();
     await closeSocket();
-    if (isListening) {
+    if (httpServer && isListening) {
       await new Promise((resolve) => httpServer.close(resolve));
       isListening = false;
       console.log("HTTP server closed.");
@@ -91,6 +101,7 @@ const shutdown = async (signal, exitCode = 0) => {
 const startServer = async () => {
   try {
     await connectDB();
+    httpServer = http.createServer(app);
     initSocket(httpServer, allowedOrigins);
     await new Promise((resolve, reject) => {
       httpServer.once("error", reject);
@@ -108,19 +119,18 @@ const startServer = async () => {
   }
 };
 
-process.on("SIGINT", () => shutdown("SIGINT", 0));
-process.on("SIGTERM", () => shutdown("SIGTERM", 0));
-process.on("unhandledRejection", (err) => {
-  console.error("Unhandled Rejection:", err);
-  shutdown("unhandledRejection", 1);
-});
-process.on("uncaughtException", (err) => {
-  console.error("Uncaught Exception:", err);
-  shutdown("uncaughtException", 1);
-});
-
 if (require.main === module) {
+  process.on("SIGINT", () => shutdown("SIGINT", 0));
+  process.on("SIGTERM", () => shutdown("SIGTERM", 0));
+  process.on("unhandledRejection", (err) => {
+    console.error("Unhandled Rejection:", err);
+    shutdown("unhandledRejection", 1);
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("Uncaught Exception:", err);
+    shutdown("uncaughtException", 1);
+  });
   startServer();
 }
 
-module.exports = { app, httpServer, startServer };
+module.exports = app;
