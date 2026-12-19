@@ -54,6 +54,7 @@ export default function AmbulanceDashboard() {
     const targetId = liveIncident?.incidentId;
     if (!targetId) return;
     const socket = getSocket();
+    if (!socket) return undefined;
     const onLoc = (payload) => {
       if (payload?.incidentId === targetId) {
         setLiveLoc(payload);

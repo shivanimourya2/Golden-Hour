@@ -23,10 +23,31 @@ const {
 const app = express();
 let httpServer = null;
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+const PRODUCTION_CLIENT_ORIGINS = [
+  "https://frontend-alpha-indol-z3j1ot2tmu.vercel.app",
+];
+const DEV_CLIENT_ORIGINS = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+
+const normalizeOrigin = (value) =>
+  String(value || "")
+    .trim()
+    .replace(/\/+$/, "");
+
+const configuredOrigins = (process.env.CLIENT_URL || "")
   .split(",")
-  .map((origin) => origin.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
+
+const allowedOrigins = Array.from(
+  new Set([
+    ...configuredOrigins,
+    ...PRODUCTION_CLIENT_ORIGINS,
+    ...(process.env.NODE_ENV !== "production" ? DEV_CLIENT_ORIGINS : []),
+  ])
+);
 
 app.disable("x-powered-by");
 

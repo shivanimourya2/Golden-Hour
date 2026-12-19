@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
-import { getSocket } from "../services/socket";
+import { getSocket, isSocketEnabled } from "../services/socket";
 import { GoldenHourContext } from "./contextDef";
 
 export function GoldenHourProvider({ children }) {
@@ -8,9 +8,10 @@ export function GoldenHourProvider({ children }) {
   const [emergencies, setEmergencies] = useState([]);
   const [profiles, setProfiles] = useState({});
   const [health, setHealth] = useState({ status: "checking", database: null });
-  const [socketStatus, setSocketStatus] = useState(() =>
-    getSocket().connected ? "connected" : "connecting"
-  );
+  const [socketStatus, setSocketStatus] = useState(() => {
+    if (!isSocketEnabled()) return "disabled";
+    return getSocket()?.connected ? "connected" : "connecting";
+  });
   const [selectedIncidentId, setSelectedIncidentId] = useState("");
   const [selectedHospitalCode, setSelectedHospitalCode] = useState("MUM-KEM-012");
   const [lastCapacitySync, setLastCapacitySync] = useState(null);
@@ -147,9 +148,33 @@ export function GoldenHourProvider({ children }) {
         setError(null);
         setLastSyncAt(new Date().toISOString());
       } catch {
-        // Keep last-known state intact; next reconnect will retry
+        // Keep last-known state intact; next reconnect or manual refresh will retry
       }
     };
+
+    const onOnline = () => {
+      setIsOnline(true);
+      if (socket && !socket.connected) socket.connect();
+      syncAfterReconnect();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      pushToast(
+        "Offline Mode",
+        "Network lost. Ambulance Crew view will display cached last-known destination.",
+        "danger"
+      );
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
+    if (!socket) {
+      return () => {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      };
+    }
 
     const onConnect = () => {
       setSocketStatus("connected");
@@ -166,20 +191,6 @@ export function GoldenHourProvider({ children }) {
     const onDisconnect = () => setSocketStatus("disconnected");
     const onConnectError = () => setSocketStatus("reconnecting");
     const onReconnectAttempt = () => setSocketStatus("reconnecting");
-
-    const onOnline = () => {
-      setIsOnline(true);
-      if (!socket.connected) socket.connect();
-      syncAfterReconnect();
-    };
-    const onOffline = () => {
-      setIsOnline(false);
-      pushToast(
-        "Offline Mode",
-        "Network lost. Ambulance Crew view will display cached last-known destination.",
-        "danger"
-      );
-    };
 
     const onCapacityUpdate = (payload) => {
       const updated = payload?.hospitals || [];
@@ -236,8 +247,6 @@ export function GoldenHourProvider({ children }) {
     socket.io.on("reconnect_attempt", onReconnectAttempt);
     socket.on("capacity:update", onCapacityUpdate);
     socket.on("emergency:status", onEmergencyStatus);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
 
     return () => {
       socket.off("connect", onConnect);

@@ -84,6 +84,11 @@ export default function DispatcherDashboard({ onNavigate }) {
       .catch(() => {});
 
     const socket = getSocket();
+    if (!socket) {
+      return () => {
+        active = false;
+      };
+    }
 
     const onDemoUpdate = (st) => {
       setDemoState(st);

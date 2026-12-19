@@ -1,7 +1,36 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const PRODUCTION_API_BASE = "https://backend-one-kappa-56.vercel.app";
+
+function normalizeBaseUrl(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/api$/i, "");
+}
+
+function resolveApiBase() {
+  const configured = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);
+  if (configured) {
+    // Prevent accidental production builds from pointing at localhost
+    if (
+      import.meta.env.PROD &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)
+    ) {
+      return PRODUCTION_API_BASE;
+    }
+    return configured;
+  }
+  return import.meta.env.PROD ? PRODUCTION_API_BASE : "";
+}
+
+export const API_BASE = resolveApiBase();
+
+function normalizePath(path) {
+  const withLeadingSlash = path.startsWith("/") ? path : `/${path}`;
+  return withLeadingSlash.replace(/^\/api\/api(\/|$)/i, "/api$1");
+}
 
 async function request(path, options = {}) {
-  const url = `${API_BASE}${path}`;
+  const url = `${API_BASE}${normalizePath(path)}`;
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
     ...(options.headers || {}),

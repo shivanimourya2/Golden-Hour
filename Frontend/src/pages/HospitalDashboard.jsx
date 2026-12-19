@@ -272,6 +272,11 @@ export default function HospitalDashboard() {
       });
 
     const socket = getSocket();
+    if (!socket) {
+      return () => {
+        active = false;
+      };
+    }
     socket.emit("join:hospital", code);
 
     const onReconnectJoin = () => {

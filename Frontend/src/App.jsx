@@ -23,7 +23,10 @@ function GoldenHourShell() {
   } = useGoldenHour();
 
   const showReconnectBanner =
-    !loading && (!isOnline || socketStatus === "disconnected" || socketStatus === "reconnecting");
+    !loading &&
+    (!isOnline ||
+      (socketStatus !== "disabled" &&
+        (socketStatus === "disconnected" || socketStatus === "reconnecting")));
 
   return (
     <div className="gh-app">
@@ -50,9 +53,7 @@ function GoldenHourShell() {
           <div className="gh-banner-error">
             <div>
               <AlertCircle size={16} />
-              <span>
-                Backend connection issue: {error} (Ensure server is running on port 5000.)
-              </span>
+              <span>Backend connection issue: {error}</span>
             </div>
             <button type="button" className="gh-btn gh-btn-secondary" onClick={refreshAll}>
               <RefreshCw size={14} /> Retry
@@ -63,7 +64,9 @@ function GoldenHourShell() {
         {loading ? (
           <div className="gh-card gh-empty-hero">
             <h2>Connecting to Golden Hour Backend...</h2>
-            <p className="gh-muted">Loading Mumbai hospitals, clinical profiles, and live Socket.IO feed.</p>
+            <p className="gh-muted">
+              Loading Mumbai hospitals and clinical matching profiles.
+            </p>
           </div>
         ) : (
           <>
