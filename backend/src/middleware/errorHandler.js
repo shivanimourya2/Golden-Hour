@@ -29,6 +29,12 @@ const errorHandler = (err, req, res, next) => {
     message = fields.length
       ? `Duplicate value for field(s): ${fields.join(", ")}`
       : "Duplicate key error";
+  } else if (
+    err.name === "MongooseServerSelectionError" ||
+    err.name === "MongoNetworkError"
+  ) {
+    statusCode = 503;
+    message = `Database unavailable: ${err.message}`;
   }
 
   if (statusCode >= 500) {

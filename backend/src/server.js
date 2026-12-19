@@ -90,7 +90,14 @@ const ensureDatabaseConnection = async (req, res, next) => {
 
 app.use("/api/hospitals", ensureDatabaseConnection, hospitalRoutes);
 app.use("/api/routing", ensureDatabaseConnection, routingRoutes);
-app.use("/api/matching", ensureDatabaseConnection, matchingRoutes);
+app.use(
+  "/api/matching",
+  (req, res, next) =>
+    req.method === "GET" && req.path === "/profiles"
+      ? next()
+      : ensureDatabaseConnection(req, res, next),
+  matchingRoutes
+);
 app.use("/api/emergencies", ensureDatabaseConnection, emergencyRoutes);
 app.use("/api/demo", ensureDatabaseConnection, demoRoutes);
 
