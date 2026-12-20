@@ -7,6 +7,13 @@ const CONNECTION_STATES = {
   3: "disconnecting",
 };
 
+const DEFAULT_DB_NAME = "golden-hour";
+
+const getDbName = () => {
+  const configured = (process.env.MONGO_DB_NAME || "").trim();
+  return configured || DEFAULT_DB_NAME;
+};
+
 let listenersRegistered = false;
 let connectionPromise = null;
 
@@ -47,13 +54,16 @@ const connectDB = async () => {
     listenersRegistered = true;
   }
 
+  const dbName = getDbName();
+
   connectionPromise = mongoose
     .connect(mongoUri, {
+      dbName,
       serverSelectionTimeoutMS: 5000,
     })
     .then((conn) => {
       console.log(
-        `MongoDB connected: ${conn.connection.host}/${conn.connection.name}`
+        `MongoDB connected — host: ${conn.connection.host}, database: ${conn.connection.name}`
       );
       return conn;
     })
@@ -73,4 +83,4 @@ const disconnectDB = async () => {
   }
 };
 
-module.exports = { connectDB, disconnectDB, getDbStatus };
+module.exports = { connectDB, disconnectDB, getDbStatus, getDbName };

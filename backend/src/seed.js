@@ -730,6 +730,8 @@ const seedHospitals = async () => {
         dataSource: "SIMULATED_PROTOTYPE_DATA",
         capacityNote: SIMULATED_NOTE,
         lastSimulatedUpdate: now,
+        lastUpdated: now,
+        lastUpdateSource: "seed",
       };
 
       const result = await Hospital.updateOne(
