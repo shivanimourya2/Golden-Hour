@@ -127,8 +127,13 @@ export const api = {
   },
 
   // Controlled Demo Simulation
-  getDemoStatus: () => request("/api/demo/status"),
+  getDemoStatus: (mode) => {
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+    return request(`/api/demo/status${qs}`);
+  },
   startDemo: (payload = {}) =>
     request("/api/demo/start", { method: "POST", body: payload }),
+  executeDemoStep: (payload) =>
+    request("/api/demo/step", { method: "POST", body: payload }),
   resetDemo: () => request("/api/demo/reset", { method: "POST" }),
 };

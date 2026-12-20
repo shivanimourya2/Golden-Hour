@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -10,7 +10,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { api } from "../services/api";
-import { getSocket } from "../services/socket";
+import { getSocket, isSocketEnabled } from "../services/socket";
 import { useGoldenHour } from "../hooks/useGoldenHour";
 import MumbaiMap from "../components/MumbaiMap";
 import DemoControlPanel from "../components/DemoControlPanel";
@@ -68,35 +68,22 @@ export default function DispatcherDashboard({ onNavigate }) {
   const [formError, setFormError] = useState("");
   const [demoState, setDemoState] = useState(null);
   const [demoLiveLoc, setDemoLiveLoc] = useState(null);
+  const stepLoopRunIdRef = useRef(null);
+  const isLoopActiveRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    let active = true;
-    api
-      .getDemoStatus()
-      .then((res) => {
-        if (!active) return;
-        const st = res.data;
-        setDemoState(st);
-        if (st?.recommendations) {
-          setMatchResult(st.recommendations);
-        }
-      })
-      .catch(() => {});
-
-    const socket = getSocket();
-    if (!socket) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const onDemoUpdate = (st) => {
+  const applyDemoState = useCallback(
+    (st) => {
+      if (!st) return;
       setDemoState(st);
-      if (st?.status === "idle") {
+      if (st.status === "idle") {
         setDemoLiveLoc(null);
         return;
       }
-      if (st?.scenario?.origin) {
+      if (st.liveLocation) {
+        setDemoLiveLoc(st.liveLocation);
+      }
+      if (st.scenario?.origin) {
         setForm((prev) => ({
           ...prev,
           emergencyType: st.scenario.emergencyType || "cardiac",
@@ -105,7 +92,7 @@ export default function DispatcherDashboard({ onNavigate }) {
           lng: st.currentLocation?.lng ?? st.scenario.origin.lng,
         }));
       }
-      if (st?.recommendations) {
+      if (st.recommendations) {
         setMatchResult(st.recommendations);
         setActiveMatchCode(
           st.reroutedHospitalCode ||
@@ -114,10 +101,124 @@ export default function DispatcherDashboard({ onNavigate }) {
             null
         );
       }
-      if (st?.incidentId) {
+      if (st.incidentId) {
         setSelectedIncidentId(st.incidentId);
       }
-    };
+    },
+    [setSelectedIncidentId]
+  );
+
+  const runRestStepLoop = useCallback(
+    async (runId) => {
+      // Prevent overlapping step loops for the same or concurrent run
+      if (isLoopActiveRef.current) return;
+      isLoopActiveRef.current = true;
+      stepLoopRunIdRef.current = runId;
+
+      try {
+        while (mountedRef.current && stepLoopRunIdRef.current === runId) {
+          let res;
+          try {
+            res = await api.executeDemoStep({ runId });
+          } catch (err) {
+            if (!mountedRef.current || stepLoopRunIdRef.current !== runId) {
+              break;
+            }
+            if (err.data?.data) {
+              applyDemoState(err.data.data);
+            }
+            if (err.status === 409 && err.data?.code === "STEP_IN_PROGRESS") {
+              // Another request is executing this step; poll status shortly
+              await new Promise((r) => window.setTimeout(r, 700));
+              const latest = await api.getDemoStatus("step");
+              if (!mountedRef.current || stepLoopRunIdRef.current !== runId) {
+                break;
+              }
+              applyDemoState(latest.data);
+              if (
+                latest.data.runId !== runId ||
+                latest.data.status !== "running"
+              ) {
+                break;
+              }
+              continue;
+            }
+            if (err.status === 409) {
+              // Stale/cancelled runId — refresh persistent state and stop loop
+              const latest = await api.getDemoStatus("step").catch(() => null);
+              if (latest?.data && mountedRef.current) {
+                applyDemoState(latest.data);
+              }
+              break;
+            }
+            setFormError(err.message || "Demo step execution failed.");
+            pushToast("Demo Step Failed", err.message || "Execution paused.", "danger");
+            break;
+          }
+
+          if (!mountedRef.current || stepLoopRunIdRef.current !== runId) {
+            break;
+          }
+
+          const nextState = res.data;
+          applyDemoState(nextState);
+          await refreshEmergencies().catch(() => {});
+
+          if (
+            !nextState ||
+            nextState.runId !== runId ||
+            nextState.status === "completed" ||
+            nextState.status === "error" ||
+            nextState.status === "idle"
+          ) {
+            if (nextState?.status === "completed") {
+              pushToast(
+                "SIMULATED Demo Complete",
+                "All 8 steps completed (register → ack → move → reject & reroute).",
+                "success"
+              );
+            }
+            break;
+          }
+
+          await new Promise((r) => window.setTimeout(r, 750));
+        }
+      } finally {
+        if (stepLoopRunIdRef.current === runId) {
+          stepLoopRunIdRef.current = null;
+        }
+        isLoopActiveRef.current = false;
+      }
+    },
+    [applyDemoState, pushToast, refreshEmergencies]
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    let active = true;
+    const restMode = !isSocketEnabled();
+
+    api
+      .getDemoStatus(restMode ? "step" : undefined)
+      .then((res) => {
+        if (!active) return;
+        const st = res.data;
+        applyDemoState(st);
+        // Resume step-driven REST demo automatically after a browser refresh
+        if (restMode && st?.mode === "step" && st?.status === "running" && st?.runId) {
+          runRestStepLoop(st.runId);
+        }
+      })
+      .catch(() => {});
+
+    const socket = getSocket();
+    if (!socket) {
+      return () => {
+        active = false;
+        mountedRef.current = false;
+        stepLoopRunIdRef.current = null;
+      };
+    }
 
     const onAmbulanceLocation = (loc) => {
       if (loc?.ambulanceId === "AMB-DEMO-001") {
@@ -125,28 +226,40 @@ export default function DispatcherDashboard({ onNavigate }) {
       }
     };
 
-    socket.on("demo:update", onDemoUpdate);
+    socket.on("demo:update", applyDemoState);
     socket.on("ambulance:location", onAmbulanceLocation);
 
     return () => {
       active = false;
-      socket.off("demo:update", onDemoUpdate);
+      mountedRef.current = false;
+      stepLoopRunIdRef.current = null;
+      socket.off("demo:update", applyDemoState);
       socket.off("ambulance:location", onAmbulanceLocation);
     };
-  }, [setSelectedIncidentId]);
+  }, [applyDemoState, runRestStepLoop]);
 
   const handleStartDemo = async () => {
+    if (isLoopActiveRef.current) return;
     setFormError("");
     setBusyAction("demo:start");
     setDemoLiveLoc(null);
+    const useRestStepMode = !isSocketEnabled();
     try {
-      const res = await api.startDemo();
-      setDemoState(res.data);
+      const res = await api.startDemo(
+        useRestStepMode ? { mode: "step" } : {}
+      );
+      applyDemoState(res.data);
       pushToast(
         "SIMULATED Demo Started",
-        "Running 8-step Ghatkopar cardiac scenario live.",
+        useRestStepMode
+          ? "Running 8-step Ghatkopar cardiac scenario (step-driven REST mode)."
+          : "Running 8-step Ghatkopar cardiac scenario live.",
         "info"
       );
+      if (useRestStepMode && res.data?.runId) {
+        setBusyAction("");
+        runRestStepLoop(res.data.runId);
+      }
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -154,15 +267,30 @@ export default function DispatcherDashboard({ onNavigate }) {
     }
   };
 
+  const handleRetryDemoStep = async () => {
+    if (!demoState?.runId || isLoopActiveRef.current) return;
+    setFormError("");
+    runRestStepLoop(demoState.runId);
+  };
+
   const handleResetDemo = async () => {
+    // Immediately cancel any active frontend REST step loop
+    stepLoopRunIdRef.current = null;
+    isLoopActiveRef.current = false;
     setFormError("");
     setBusyAction("demo:reset");
     try {
       const res = await api.resetDemo();
-      setDemoState(res.data);
+      applyDemoState(res.data);
       setDemoLiveLoc(null);
       setMatchResult(null);
       setActiveMatchCode(null);
+      const persistent = await api
+        .getDemoStatus(!isSocketEnabled() ? "step" : undefined)
+        .catch(() => null);
+      if (persistent?.data) {
+        applyDemoState(persistent.data);
+      }
       await refreshEmergencies();
       pushToast("Demo Reset", res.message || "Simulated demo cleared.", "success");
     } catch (err) {
@@ -354,6 +482,7 @@ export default function DispatcherDashboard({ onNavigate }) {
         liveLocation={demoLiveLoc}
         busy={busyAction === "demo:start" || busyAction === "demo:reset"}
         onStart={handleStartDemo}
+        onRetry={handleRetryDemoStep}
         onReset={handleResetDemo}
       />
 

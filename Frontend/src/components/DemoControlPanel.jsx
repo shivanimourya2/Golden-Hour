@@ -12,10 +12,12 @@ export default function DemoControlPanel({
   liveLocation,
   busy,
   onStart,
+  onRetry,
   onReset,
 }) {
   const status = demoState?.status || "idle";
   const isRunning = status === "running";
+  const canRetry = status === "error" && demoState?.mode === "step" && Boolean(onRetry);
   const steps = demoState?.steps || [];
   const completedCount = steps.filter((s) => s.status === "done").length;
 
@@ -37,9 +39,19 @@ export default function DemoControlPanel({
         </div>
 
         <div className="gh-demo-btns">
+          {canRetry && (
+            <button
+              type="button"
+              className="gh-btn gh-btn-primary"
+              disabled={busy}
+              onClick={onRetry}
+            >
+              <Play size={15} /> Retry Failed Step
+            </button>
+          )}
           <button
             type="button"
-            className="gh-btn gh-btn-primary"
+            className={`gh-btn ${canRetry ? "gh-btn-secondary" : "gh-btn-primary"}`}
             disabled={busy || isRunning}
             onClick={onStart}
           >
