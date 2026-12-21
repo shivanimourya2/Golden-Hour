@@ -1,201 +1,322 @@
-# Golden Hour — Ambulance Routing & Hospital Pre-Alert (Mumbai)
-
-**Singularity 2.0 · Problem Statement PS-01**
-
-Golden Hour is a MERN-stack emergency coordination prototype designed for Mumbai. It matches incoming ambulance emergencies to eligible hospitals based on clinical capabilities, resource availability, specialists, travel time, and data freshness — then dispatches real-time hospital pre-alerts with acknowledgement, rejection, and rerouting workflows.
-
-> **Status:** Backend Phases 0–5 are implemented and tested. Frontend (`Frontend/`) is currently at the Phase 0 React + Vite scaffold stage.
-
+<div align="center">
+ 
+# 🚑 Golden Hour
+ 
+### Ambulance Routing & Hospital Pre-Alert System for Mumbai
+ 
+**The first 60 minutes decide whether a patient lives. Golden Hour makes sure the ambulance drives to the *right* hospital the first time, and that the hospital is ready before it arrives.**
+ 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Open-red?style=for-the-badge)](https://frontend-alpha-indol-z3j1ot2tmu.vercel.app/)
+[![Hackathon](https://img.shields.io/badge/Singularity%202.0-PS--01-blue?style=for-the-badge)](#)
+[![Stack](https://img.shields.io/badge/Stack-MERN%20%2B%20Socket.IO-green?style=for-the-badge)](#technology-stack)
+ 
+[Live Demo](https://frontend-alpha-indol-z3j1ot2tmu.vercel.app/) · [Source Code](https://github.com/shivanimourya2/Golden-Hour) · [How It Works](#how-it-works) · [Run Locally](#quick-start)
+ 
+</div>
+<!--
+  TIP: add screenshots here before submitting, for example:
+  ![Dispatcher dashboard](docs/screenshots/dispatcher.png)
+  ![Controlled demo](docs/screenshots/demo.png)
+-->
+ 
 ---
-
-## Technology Stack (MERN + Real-Time)
-
+ 
+## The Problem
+ 
+In a cardiac, stroke, or trauma emergency, every minute of delay costs outcomes. In Mumbai, an ambulance crew often has to guess which hospital to go to:
+ 
+- The nearest hospital may have **no ICU bed, no ventilator, or no on-duty specialist**.
+- A patient turned away at the door means **a second trip through traffic** and lost minutes.
+- Hospitals usually receive **no warning**, so staff and bays aren't prepared when the patient arrives.
+ 
+## The Solution
+ 
+Golden Hour is an emergency coordination prototype that:
+ 
+1. **Registers** an emergency using only the minimal clinical information needed for triage.
+2. **Checks hospital readiness**: beds, ventilators, specialists, blood stock, and how fresh that data is.
+3. **Ranks the top 3 hospitals** with a transparent, explainable score instead of a black-box answer.
+4. **Calculates route and ETA**, with traffic adjustment clearly labelled as simulated.
+5. **Sends a real-time pre-alert** to the chosen hospital.
+6. **Handles rejection**: if a hospital declines, the ambulance is rerouted to the next best eligible hospital, and the old alert is marked superseded.
+ 
+---
+ 
+## Key Features
+ 
+| Feature | What it does |
+|---|---|
+| **Explainable hospital ranking** | Each recommendation comes with a score, the reasons it ranked well, warnings, and the hospitals that were *excluded* and why. |
+| **Clinical requirement profiles** | Configurable requirements and scoring weights for six emergency types: cardiac, stroke, trauma, burn, pediatric, respiratory. |
+| **Data freshness awareness** | Hospital data older than a configurable threshold is flagged **stale** so it isn't trusted blindly. |
+| **Real-time pre-alerts** | Socket.IO rooms push alerts to the target hospital and updates to the dispatcher. |
+| **Reject and reroute workflow** | Hospitals acknowledge or reject (with a required reason). Auto-reroute picks the next eligible hospital. |
+| **Full audit timeline** | Every incident keeps a chronological history of registration, dispatch, acknowledgement, rejection, and reroute. |
+| **Three role views** | Dispatcher, Ambulance Crew, and Hospital dashboards in one app. |
+| **Offline-aware crew view** | The ambulance view shows the last-known destination when the network drops. |
+| **Controlled demo simulation** | An 8-step scripted scenario (below) that walks judges through the whole workflow. |
+| **Privacy by design** | The schema accepts no names, phone numbers, addresses, or ID numbers. |
+ 
+---
+ 
+## How It Works
+ 
+```text
+   ┌────────────┐    1. register emergency     ┌──────────────────────┐
+   │ Dispatcher │ ───────────────────────────▶ │   Express REST API   │
+   └────────────┘                              │                      │
+          ▲                                    │  Matching engine     │
+          │ live status                        │  (eligibility +      │
+          │ (Socket.IO)                        │   weighted scoring)  │
+   ┌────────────┐    2. top 3 + reasons        │                      │
+   │  Ambulance │ ◀─────────────────────────── │  Routing service     │──▶ OSRM
+   │    crew    │                              │  (+ Haversine        │    (fallback if
+   └────────────┘                              │   fallback)          │     unreachable)
+                                               └──────────┬───────────┘
+   ┌────────────┐    3. prealert:new                      │
+   │  Hospital  │ ◀───────────────────────────────────────┤  Mongoose
+   │  dashboard │ ── 4. acknowledge / reject ────────────▶│
+   └────────────┘      (reject → auto reroute)            ▼
+                                                  ┌──────────────────┐
+                                                  │  MongoDB Atlas   │
+                                                  │  (golden-hour)   │
+                                                  └──────────────────┘
+```
+ 
+### Matching logic
+ 
+1. **Filter** hospitals that cannot treat the emergency (missing capability, no required beds, ER not accepting, and so on).
+2. **Score** the remaining hospitals on clinical fit, resource availability, specialists, travel time, and data freshness, using weights defined in `backend/src/config/clinicalRequirements.js`.
+3. **Return the top 3** along with reasons, warnings, and the excluded hospitals with exclusion reasons.
+ 
+### Controlled demo scenario
+ 
+A simulated cardiac emergency in **Ghatkopar East** runs through eight steps:
+ 
+| # | Step |
+|---|---|
+| 1 | Emergency Registration |
+| 2 | Hospital Readiness Check |
+| 3 | Explainable Hospital Ranking |
+| 4 | Route & ETA Calculation |
+| 5 | Hospital Pre-Alert |
+| 6 | Hospital Acknowledgement |
+| 7 | Ambulance Movement Simulation |
+| 8 | Hospital Rejection & Rerouting |
+ 
+The scenario needs at least **2 eligible cardiac hospitals** in the database to demonstrate rejection and rerouting, so seed the database first.
+ 
+---
+ 
+## Real vs. Simulated Data
+ 
+Golden Hour never presents mock data as live hospital or traffic feeds. The UI shows a prototype notice, and simulated values are tagged in the data (`isSimulatedData: true`).
+ 
+| Data | Classification | Details |
+|---|---|---|
+| Hospital names and coordinates (25 Mumbai hospitals) | **Real reference data** | Public locations across South, Central, Western, and Eastern Mumbai. |
+| Road geometry, distance, base travel time | **Real (OSRM)** | From OSRM `route/v1/driving`. Falls back to Haversine × 1.35 if OSRM is unreachable. |
+| ICU beds, emergency beds, ventilators | **Simulated** | Seeded, then adjusted periodically by a `node-cron` job. |
+| Specialists, blood availability, ER acceptance | **Simulated** | Placeholder prototype values, not live hospital capacity. |
+| Traffic congestion | **Simulated** | OSRM provides no live traffic. A time-of-day (IST) profile is applied and labelled `isSimulated: true`, `liveTrafficAvailable: false`. |
+| Patient information | **Synthetic / minimal** | Only triage fields; no personal identifiers are accepted. |
+ 
+---
+ 
+## Technology Stack
+ 
 | Layer | Technologies |
 |---|---|
-| **Database** | MongoDB with Mongoose (`2dsphere` geospatial indexes) |
-| **Backend** | Node.js (v24), Express 5, `dotenv`, `cors`, `node-cron` |
-| **Real-Time** | Socket.IO (`socket.io`) with hospital and emergency rooms |
-| **Routing** | OSRM (`router.project-osrm.org`) with Haversine fallback |
-| **Frontend** | React 19, Vite 8, ESLint *(Phase 0 scaffold)* |
+| **Frontend** | React 19, Vite, Leaflet (map), Socket.IO client, lucide-react |
+| **Backend** | Node.js, Express 5, Mongoose, `node-cron`, `cors`, `dotenv` |
+| **Real-time** | Socket.IO with hospital and emergency rooms |
+| **Database** | MongoDB Atlas, with `2dsphere` geospatial indexes |
+| **Routing** | OSRM public API with Haversine fallback |
 | **Testing** | Node.js built-in test runner (`node:test`) |
-
+| **Hosting** | Vercel (frontend) |
+ 
 ---
-
+ 
 ## Project Structure
-
+ 
 ```text
-Ambulance/
+Golden-Hour/
 ├── backend/
 │   ├── .env.example
-│   ├── package.json
 │   └── src/
-│       ├── config/
-│       │   ├── db.js                     # Mongoose connection & status helper
-│       │   └── clinicalRequirements.js   # Configurable emergency profiles & weights
-│       ├── controllers/                  # Express request handlers
-│       ├── middleware/
-│       │   └── errorHandler.js           # 404 & centralized error handler
-│       ├── models/
-│       │   ├── Hospital.js               # GeoJSON hospital model + simulated flags
-│       │   └── Emergency.js              # Incident, minimal patient data, pre-alerts & history
-│       ├── routes/                       # health, hospitals, routing, matching, emergencies
-│       ├── services/
-│       │   ├── hospitalReadiness.js      # Freshness/stale-data indicators & Socket payloads
-│       │   ├── routingService.js         # OSRM integration + simulated traffic + fallback
-│       │   ├── hospitalMatchingService.js# Explainable top-3 matching engine
-│       │   └── emergencyService.js       # Register, dispatch, ack, reject, reroute workflow
-│       ├── simulator/
-│       │   └── readinessSimulator.js     # node-cron simulated capacity updater
-│       ├── sockets/
-│       │   └── socketServer.js           # Socket.IO setup & room-scoped emitters
-│       ├── tests/
-│       │   └── hospitalMatching.test.js  # Unit tests across 6 emergency types
-│       ├── seed.js                       # Idempotent 25 Mumbai hospitals seed script
-│       └── server.js                     # Express + HTTP + Socket.IO entrypoint
-├── Frontend/                             # React + Vite scaffold
+│       ├── config/          # db.js, clinicalRequirements.js (profiles & weights)
+│       ├── controllers/     # health, hospitals, routing, matching, emergencies, demo
+│       ├── middleware/      # 404 + centralized error handler
+│       ├── models/          # Hospital.js, Emergency.js
+│       ├── routes/          # Express route definitions
+│       ├── services/        # matching, routing, readiness, emergency workflow
+│       ├── simulator/       # readinessSimulator.js (cron), demoScenario.js
+│       ├── sockets/         # Socket.IO server and room-scoped emitters
+│       ├── tests/           # matching engine unit tests
+│       ├── seed.js          # idempotent seed for 25 Mumbai hospitals
+│       └── server.js        # HTTP + Socket.IO + simulator entry point
+├── Frontend/
 │   ├── .env.example
-│   ├── vite.config.js                    # Port 5173 + /api proxy to backend
 │   └── src/
-├── .gitignore
+│       ├── components/      # DemoControlPanel, MumbaiMap, Header, ToastStack, ...
+│       ├── context/         # shared app state and live updates
+│       ├── pages/           # Dispatcher, Ambulance, Hospital dashboards
+│       └── services/        # api.js, socket.js
 └── README.md
 ```
-
+ 
 ---
-
-## Backend Setup Instructions
-
+ 
+## Quick Start
+ 
 ### Prerequisites
-- Node.js `v18+` (developed on `v24.13.1`)
-- MongoDB running locally (or a MongoDB Atlas connection string)
-
-### 1. Install Dependencies
+ 
+- Node.js 18 or newer
+- A MongoDB database: local MongoDB, or a MongoDB Atlas connection string
+ 
+### 1. Clone and install
+ 
+```bash
+git clone https://github.com/shivanimourya2/Golden-Hour.git
+cd Golden-Hour
+ 
+cd backend && npm install
+cd ../Frontend && npm install
+```
+ 
+*(On Windows PowerShell, if `npm.ps1` is blocked by execution policy, use `npm.cmd`.)*
+ 
+### 2. Configure the backend
+ 
 ```bash
 cd backend
-npm install
-```
-*(On Windows PowerShell, if `npm.ps1` is blocked by execution policy, use `npm.cmd`.)*
-
-### 2. Configure Environment Variables
-Copy `backend/.env.example` to `backend/.env` and update values as needed:
-```bash
 cp .env.example .env
 ```
-
-### 3. Seed Mumbai Hospitals (25 Hospitals, Idempotent)
+ 
+Edit `backend/.env`. Put your real connection string here and **never commit this file**.
+ 
+### 3. Seed the 25 hospitals
+ 
 ```bash
 node src/seed.js
 ```
-Running this script multiple times updates existing hospital records by `code` and creates **no duplicates**.
-
-### 4. Start the Backend Server
+ 
+The seed is idempotent: it upserts by hospital `code`, so running it again updates records and never creates duplicates. The first run should report 25 inserted; a rerun reports 25 updated.
+ 
+### 4. Start the backend
+ 
 ```bash
-# Development (auto-reload with nodemon)
-npm run dev
-
-# Production
-npm start
+npm run dev      # development, auto-reload
+# or
+npm start        # production
 ```
-Server runs on `http://localhost:5000`.
-
-### 5. Run Backend Unit Tests
+ 
+The API runs at `http://localhost:5000`. Socket.IO and the readiness simulator start with the server.
+ 
+### 5. Start the frontend
+ 
 ```bash
+cd ../Frontend
+cp .env.example .env
+npm run dev
+```
+ 
+Open `http://localhost:5173`, then click **Run Demo** in the *Controlled Demo Simulation* panel.
+ 
+### 6. Run the tests
+ 
+```bash
+cd backend
 node --test src/tests/hospitalMatching.test.js
 ```
-
+ 
 ---
-
+ 
 ## Environment Variables
-
+ 
 ### Backend (`backend/.env`)
-
-| Variable | Default / Example | Description |
+ 
+| Variable | Example | Description |
 |---|---|---|
-| `PORT` | `5000` | HTTP & Socket.IO server port |
-| `NODE_ENV` | `development` | Hides error stack traces when set to `production` |
+| `MONGO_URI` | *(your Atlas or local URI)* | MongoDB connection string. Keep it secret. |
+| `MONGO_DB_NAME` | `golden-hour` | Database used by both the API and the seed script. Overrides any name in the URI, so projects sharing a cluster stay separate. |
+| `PORT` | `5000` | HTTP and Socket.IO port |
+| `NODE_ENV` | `development` | Hides error stack traces when `production` |
 | `CLIENT_URL` | `http://localhost:5173` | Comma-separated allowed CORS origins |
-| `MONGO_URI` | `mongodb://127.0.0.1:27017/golden-hour` | MongoDB connection string |
-| `ENABLE_SIMULATOR` | `true` | Enables/disables the `node-cron` readiness simulator |
-| `SIMULATOR_CRON` | `*/30 * * * * *` | 6-field cron expression for simulated capacity updates |
-| `STALE_THRESHOLD_MINUTES` | `5` | Threshold after which hospital data is flagged stale |
-| `OSRM_BASE_URL` | `https://router.project-osrm.org` | OSRM routing server URL |
-| `OSRM_TIMEOUT_MS` | `5000` | Timeout before falling back to Haversine estimation |
-
+| `ENABLE_SIMULATOR` | `true` | Enables the `node-cron` readiness simulator |
+| `SIMULATOR_CRON` | `*/30 * * * * *` | 6-field cron expression for simulated updates |
+| `STALE_THRESHOLD_MINUTES` | `5` | Age after which hospital data is flagged stale |
+| `OSRM_BASE_URL` | `https://router.project-osrm.org` | Routing server |
+| `OSRM_TIMEOUT_MS` | `5000` | Timeout before Haversine fallback |
+ 
 ### Frontend (`Frontend/.env`)
-
-| Variable | Default / Example | Description |
+ 
+| Variable | Example | Description |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:5000` | Backend API base URL |
-
+| `VITE_API_BASE_URL` | `http://localhost:5000` | Backend base URL |
+| `VITE_ENABLE_SOCKET` | `true` | Enables the live Socket.IO connection |
+ 
 ---
-
-## API Endpoints
-
+ 
+## API Reference
+ 
 ### Health
+ 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/` | Basic backend liveness message |
-| `GET` | `/api/health` | Service status, uptime, and MongoDB connection state |
-
-### Hospitals & Readiness
+| `GET` | `/` | Liveness message |
+| `GET` | `/api/health` | Service status, uptime, MongoDB connection state |
+ 
+### Hospitals & readiness
+ 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/hospitals` | List hospitals with freshness/stale indicators (`?zone=&status=&stale=true\|false`) |
-| `GET` | `/api/hospitals/:idOrCode` | Fetch a single hospital by Mongo `_id` or code (e.g. `MUM-KEM-012`) |
-| `PATCH` | `/api/hospitals/:idOrCode/capacity` | Manually update beds, ventilators, specialists, blood units, or status and broadcast `capacity:update` |
-
-### Routing
+| `GET` | `/api/hospitals` | List hospitals with freshness indicators (`?zone=&status=&stale=`) |
+| `GET` | `/api/hospitals/:idOrCode` | One hospital by `_id` or code (e.g. `MUM-KEM-012`) |
+| `PATCH` | `/api/hospitals/:idOrCode/capacity` | Update capacity and broadcast `capacity:update` |
+ 
+### Routing & matching
+ 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/routing/route` | Compute route geometry, distance, and ETA (with clearly labelled simulated traffic adjustment) between ambulance and hospital coordinates or `hospitalIdOrCode` |
-
-### Hospital Matching Engine
+| `POST` | `/api/routing/route` | Route geometry, distance, and ETA (simulated traffic adjustment labelled) |
+| `GET` | `/api/matching/profiles` | Clinical requirements and scoring weights |
+| `POST` | `/api/matching/recommend` | Top 3 eligible hospitals with scores, reasons, warnings, exclusions |
+ 
+### Emergencies & pre-alerts
+ 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/matching/profiles` | View configurable clinical requirements & scoring weights |
-| `POST` | `/api/matching/recommend` | Return top 3 eligible hospitals with explainable scores, reasons, warnings, and excluded hospitals (`cardiac`, `stroke`, `trauma`, `burn`, `pediatric`, `respiratory`) |
-
-### Emergencies & Pre-Alerts
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/emergencies` | Register incident with minimal patient info, derive required resources, and match top 3 hospitals (optional `autoDispatch`) |
+| `POST` | `/api/emergencies` | Register an incident and match hospitals (optional `autoDispatch`) |
 | `GET` | `/api/emergencies` | List incidents (`?status=&emergencyType=&ambulanceId=`) |
-| `GET` | `/api/emergencies/:incidentId` | Fetch incident details |
-| `GET` | `/api/emergencies/:incidentId/history` | Fetch chronological audit timeline & full pre-alert history |
-| `POST` | `/api/emergencies/:incidentId/dispatch` | Dispatch to chosen or top-matched hospital and emit `prealert:new` |
-| `POST` | `/api/emergencies/:incidentId/acknowledge` | Hospital acknowledges active pre-alert (optional `assignedBay`) |
-| `POST` | `/api/emergencies/:incidentId/reject` | Hospital rejects with required `reason`; supports `autoReroute: true` |
-| `POST` | `/api/emergencies/:incidentId/reroute` | Reroute to alternate eligible hospital, mark previous alert `superseded` |
-| `PATCH` | `/api/emergencies/:incidentId/status` | Transition to `arrived`, `handover_complete`, or `cancelled` |
-| `GET` | `/api/emergencies/hospital/:hospitalIdOrCode/prealerts` | List a hospital's incoming/historical pre-alerts (`?status=`) |
-
-### Socket.IO Events
-
-| Direction | Event / Room | Purpose |
+| `GET` | `/api/emergencies/:incidentId` | Incident details |
+| `GET` | `/api/emergencies/:incidentId/history` | Audit timeline and pre-alert history |
+| `POST` | `/api/emergencies/:incidentId/dispatch` | Dispatch to a hospital and emit `prealert:new` |
+| `POST` | `/api/emergencies/:incidentId/acknowledge` | Hospital acknowledges (optional `assignedBay`) |
+| `POST` | `/api/emergencies/:incidentId/reject` | Hospital rejects with required `reason` (`autoReroute: true` supported) |
+| `POST` | `/api/emergencies/:incidentId/reroute` | Reroute to an alternate hospital; previous alert becomes `superseded` |
+| `PATCH` | `/api/emergencies/:incidentId/status` | Move to `arrived`, `handover_complete`, or `cancelled` |
+| `GET` | `/api/emergencies/hospital/:hospitalIdOrCode/prealerts` | A hospital's pre-alerts (`?status=`) |
+ 
+### Demo
+ 
+| Method | Endpoint | Description |
 |---|---|---|
-| Client → Server | `join:hospital` (`code`) | Subscribe to pre-alerts for a specific hospital room (`hospital:<CODE>`) |
-| Client → Server | `join:emergency` (`incidentId`) | Subscribe to updates for a specific incident (`emergency:<INCIDENT_ID>`) |
-| Server → All | `capacity:update` | Broadcast simulated or manual hospital capacity updates |
-| Server → Rooms | `prealert:new` | New pre-alert dispatched to a hospital & incident room |
-| Server → Rooms | `prealert:updated` | Pre-alert acknowledged, rejected, superseded, completed, or cancelled |
-| Server → All / Room | `emergency:status` / `emergency:update` | Non-patient incident status summary for dispatch monitoring |
-
----
-
-## Real vs. Simulated Data
-
-Golden Hour strictly separates real reference data from simulated prototype values so no mock data is misrepresented as live hospital or traffic feeds.
-
-| Data Type | Classification | Details |
+| `GET` | `/api/demo/status` | Current demo progress |
+| `POST` | `/api/demo/start` | Start the controlled demo |
+| `POST` | `/api/demo/reset` | Reset the demo |
+ 
+### Socket.IO events
+ 
+| Direction | Event | Purpose |
 |---|---|---|
-| Hospital names & GeoJSON coordinates (25 Mumbai hospitals) | **Real (reference)** | Verified public locations in South, Central, Western, and Eastern Mumbai |
-| Road geometry & base travel distance/duration | **Real (OSRM)** | Retrieved from OSRM `route/v1/driving` when available (falls back to Haversine × `1.35` if OSRM is unreachable) |
-| ICU beds, emergency beds, ventilators | **SIMULATED** | Seeded and periodically adjusted by `node-cron`; tagged with `isSimulatedData: true` and `dataSource` |
-| Specialist counts, blood bank availability, ER acceptance status | **SIMULATED** | Placeholder prototype data only — **not** live hospital capacity |
-| Traffic congestion adjustments | **SIMULATED** | **OSRM does NOT provide live traffic.** Congestion multipliers use a time-of-day IST profile (labelled `isSimulated: true`, `liveTrafficAvailable: false`) |
-| Patient information | **Synthetic / Minimal** | Privacy-by-design schema accepts only minimal clinical triage fields (no names, phone numbers, addresses, or IDs) |
-
+| Client → Server | `join:hospital` (`code`) | Subscribe to a hospital room |
+| Client → Server | `join:emergency` (`incidentId`) | Subscribe to an incident room |
+| Server → All | `capacity:update` | Simulated or manual capacity change |
+| Server → Rooms | `prealert:new` | New pre-alert dispatched |
+| Server → Rooms | `prealert:updated` | Acknowledged, rejected, superseded, completed, or cancelled |
+| Server → All / Room | `emergency:status` / `emergency:update` | Non-patient incident status for dispatch monitoring |
+ 
 ---
-
-## Notes
-- `backend/package.json` still contains an unused `razorpay` dependency and `"main": "index.js"` from initial scaffolding (kept untouched for now; `start`/`dev` scripts correctly run `src/server.js`).
-- Never commit `.env` files — always use `.env.example` as the template.
+### Author
+**Shivani Mourya**
